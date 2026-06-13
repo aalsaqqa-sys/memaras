@@ -164,6 +164,7 @@ export function ensureRequiredSpaces(plan: ArchitecturalPlan, requirements: Proj
 
   distributeBedrooms(repaired, requirements);
   ensureBathrooms(repaired, requirements);
+  balanceBuiltArea(repaired, requirements);
 
   repaired.missingRequirements = (repaired.missingRequirements || []).filter((requirement) => {
     const normalized = normalizeRoomType(requirement);
@@ -309,8 +310,9 @@ export function calculateQuantities(plan: ArchitecturalPlan): QuantityEstimate {
 
 export function estimateCost(plan: ArchitecturalPlan, requirements: ProjectRequirements): CostEstimate {
   const area = internalBuiltArea(plan);
+  const budgetPerSqm = requirements.budget ? requirements.budget / Math.max(area, 1) : undefined;
   const qualityLevel: CostEstimate["qualityLevel"] =
-    requirements.budget && requirements.budget / Math.max(area, 1) > 4500 ? "premium" : "standard";
+    budgetPerSqm && budgetPerSqm > 4500 ? "premium" : budgetPerSqm && budgetPerSqm < 3200 ? "economy" : "standard";
   const costPerSqm = qualityLevel === "premium" ? 5200 : qualityLevel === "economy" ? 2800 : 3800;
   return {
     qualityLevel,
@@ -513,6 +515,36 @@ function ensureBathrooms(plan: ArchitecturalPlan, requirements: ProjectRequireme
   }
 }
 
+function balanceBuiltArea(plan: ArchitecturalPlan, requirements: ProjectRequirements) {
+  const currentArea = internalBuiltArea(plan);
+  if (!requirements.builtAreaSqm || currentArea >= requirements.builtAreaSqm * 0.9) return;
+
+  const scalableTypes = new Set([
+    "majlis",
+    "living",
+    "dining",
+    "kitchen",
+    "bedroom",
+    "master_bedroom",
+    "maid",
+    "laundry",
+    "bathroom",
+    "entrance",
+    "circulation"
+  ]);
+  const spaces = plan.floors
+    .flatMap((floor) => floor.spaces)
+    .filter((space) => !space.isExternal && scalableTypes.has(space.normalizedType));
+  if (spaces.length === 0) return;
+
+  const scale = Math.min(1.35, Math.sqrt((requirements.builtAreaSqm * 0.95) / Math.max(currentArea, 1)));
+  for (const space of spaces) {
+    space.widthM = round1(space.widthM * scale);
+    space.lengthM = round1(space.lengthM * scale);
+    space.areaSqm = round1(space.widthM * space.lengthM);
+  }
+}
+
 function buildComplianceChecks(plan: ArchitecturalPlan, requirements: ProjectRequirements): ComplianceCheck[] {
   const validation = validateFinalPlan(plan, requirements);
   return [
@@ -619,8 +651,8 @@ function ensureType(
   nameAr = ARABIC_ROOM_NAMES[type] || "فراغ"
 ): Space {
   const normalizedType = normalizeRoomType(type);
-  const existing = floor.spaces.find((space) => space.normalizedType === normalizedType && (!name || space.name === name || normalizedType !== "bedroom"));
-  if (existing && normalizedType !== "bedroom") return existing;
+  const existing = floor.spaces.find((space) => space.normalizedType === normalizedType && (!name || space.name === name || !["bedroom", "bathroom", "garden"].includes(normalizedType)));
+  if (existing && !["bedroom", "bathroom", "garden"].includes(normalizedType)) return existing;
   const space: Space = {
     id: `${normalizedType}-${floor.floorLevel}-${floor.spaces.length + 1}`,
     name,

@@ -188,7 +188,7 @@ app.post("/api/generate-image", async (req, res) => {
 const distPath = join(process.cwd(), "dist");
 if (!isDev && existsSync(distPath)) {
   app.use(express.static(distPath));
-  app.get("*", (_req, res) => res.sendFile(join(distPath, "index.html")));
+  app.get(/.*/, (_req, res) => res.sendFile(join(distPath, "index.html")));
 }
 
 app.listen(port, () => {
